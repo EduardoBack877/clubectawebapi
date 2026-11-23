@@ -68,38 +68,56 @@ def get_capa(ambiente_id: str, db=Depends(database_controller.get_db)):
 @router.get("/api/ambientes/{ambientes_uid}/reservas")
 def get_reservas(ambientes_uid: str, db=Depends(database_controller.get_db)):
     try:
-        # Usando nomes explícitos no mapeamento para maior segurança
         sql = text("""
-            SELECT 
-                reservas_uid,
+            SELECT
+                reservas_uid::text AS reservas_uid,
                 data_reserva,
                 hora_inicio,
                 hora_fim,
-                status
+                status,
+                'site' AS origem
             FROM RESERVAS
             WHERE ambientes_uid = :id
-              AND data_reserva >= CURRENT_DATE 
-              AND status != 'cancelada' 
+              AND data_reserva >= CURRENT_DATE
+              AND status != 'cancelada'
               AND isactive = 1
+
+            UNION ALL
+
+            SELECT
+                reserva_manual_uid::text AS reservas_uid,
+                data_reserva,
+                hora_inicio,
+                hora_fim,
+                status,
+                'manual' AS origem
+            FROM reservas_manuais
+            WHERE ambientes_uid = :id
+              AND data_reserva >= CURRENT_DATE
+              AND COALESCE(status, 'pendente') != 'cancelada'
+              AND isactive = 1
+              
+
             ORDER BY data_reserva ASC, hora_inicio ASC;
         """)
 
         result = db.execute(sql, {"id": ambientes_uid}).mappings().all()
 
-        # Se não houver resultados, o list comprehension abaixo já retorna []
+        def fmt_hora(h):
+            return h.strftime('%H:%M') if hasattr(h, 'strftime') else str(h)[:5]
+
         return [
             {
-                "reservas_uid": str(r["reservas_uid"]),
+                "reservas_uid": r["reservas_uid"],
                 "data_reserva": str(r["data_reserva"]),
-                # .strftime('%H:%M') é mais elegante que fatiar a string
-                "hora_inicio": r["hora_inicio"].strftime('%H:%M') if hasattr(r["hora_inicio"], 'strftime') else str(r["hora_inicio"])[:5],
-                "hora_fim": r["hora_fim"].strftime('%H:%M') if hasattr(r["hora_fim"], 'strftime') else str(r["hora_fim"])[:5],
+                "hora_inicio": fmt_hora(r["hora_inicio"]),
+                "hora_fim": fmt_hora(r["hora_fim"]),
                 "status": r["status"],
+                "origem": r["origem"],
             }
             for r in result
         ]
     except Exception as e:
-        # Logar o erro completo no console para debug
         print(f"Erro ao buscar reservas: {e}")
         raise HTTPException(status_code=500, detail="Erro ao processar consulta de reservas.")
 
@@ -140,7 +158,8 @@ def get_galeria(ambientes_uid: str, db=Depends(database_controller.get_db)):
 
 
 @router.post("/api/reservas", response_model=Reserva, status_code=status.HTTP_201_CREATED)
-def create_reserva(reserva: ReservaCreate, token_data: dict = Depends(jwt_utils.validate_token) ,db=Depends(database_controller.get_db)):
+def create_reserva(reserva: ReservaCreate, token_data: dict = Depends(jwt_utils.validate_token),
+                   db=Depends(database_controller.get_db)):
     try:
         print(f"[BACKEND DEBUG] Dados recebidos para reserva: {reserva.dict()}")
         reservas_uid = str(uuid.uuid4())
