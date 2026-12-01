@@ -182,8 +182,8 @@ def create_reserva(reserva: ReservaCreate, token_data: dict = Depends(jwt_utils.
             "status": reserva.status,
             "observacoes": reserva.observacoes,
         })
-        db.commit()
         created_reserva_data = result_proxy.mappings().fetchone()
+        db.commit()
         print(f"[BACKEND DEBUG] Resultado da inserção no DB: {created_reserva_data}")
 
         if not created_reserva_data:

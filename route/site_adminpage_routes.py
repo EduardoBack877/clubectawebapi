@@ -121,11 +121,13 @@ async def editar_ambiente(
             RETURNING ambientes_uid, nome, descricao, capacidade, isactive
         """), params)
 
-        db.commit()
         row = result.fetchone()
 
         if not row:
+            db.rollback()
             raise HTTPException(status_code=404, detail="Ambiente não encontrado")
+
+        db.commit()
 
         return {
             "id": str(row[0]),
@@ -429,8 +431,9 @@ async def adicionar_foto(
             "legenda": legenda,
             "ordem": ordem,
         })
+        new_id = result.fetchone()[0]
         db.commit()
-        return {"id": str(result.fetchone()[0])}
+        return {"id": str(new_id)}
     except Exception as e:
         db.rollback()
         print(f"Erro no insert: {e}")
@@ -449,20 +452,21 @@ def delete_ambiente_imagem(
             RETURNING ambiente_galeria_uid
         """), {"foto_uid": foto_uid, "amb_uid": ambientes_uid})
 
-        db.commit()
+        deleted = result.fetchone()
 
-        if not result.fetchone():
+        if not deleted:
+            db.rollback()
             raise HTTPException(status_code=404, detail="Foto não encontrada")
 
+        db.commit()
         return {"deleted": foto_uid}
 
     except HTTPException:
         raise
     except Exception as e:
         db.rollback()
+        print("ERRO ao deletar foto do ambiente:", e)
         raise HTTPException(status_code=500, detail=f"Erro ao deletar foto: {str(e)}")
-        print("🔥 ERRO BACKEND:", e)
-        return {"erro": str(e)}
 
 
 # ── EDITAR AMBIENTE ─────────────────────────────────────────────
@@ -802,8 +806,9 @@ async def adicionar_foto_evento(
                 "ordem": ordem,
             },
         )
+        new_id = result.fetchone()[0]
         db.commit()
-        return {"id": str(result.fetchone()[0])}
+        return {"id": str(new_id)}
 
     except Exception as e:
         db.rollback()
@@ -829,11 +834,13 @@ def delete_evento_foto(
             """),
             {"foto_uid": foto_uid, "evento_uid": evento_uid},
         )
-        db.commit()
+        deleted = result.fetchone()
 
-        if not result.fetchone():
+        if not deleted:
+            db.rollback()
             raise HTTPException(status_code=404, detail="Foto não encontrada")
 
+        db.commit()
         return {"deleted": foto_uid}
 
     except HTTPException:
@@ -842,3 +849,54 @@ def delete_evento_foto(
         db.rollback()
         print(f"ERRO ao deletar foto do evento: {e}")
         raise HTTPException(status_code=500, detail=f"Erro ao deletar foto: {str(e)}")
+
+# ── DEFINIR FOTO DE CAPA DO EVENTO ────────────────────────────────────────────
+# A capa exibida no site é a primeira foto do álbum (menor "ordem").
+# Esta rota coloca a foto escolhida na posição 1 e renumera as demais.
+@router.put("/api/admin/evento/album/capa/{evento_uid}/{foto_uid}")
+def definir_capa_evento(
+        evento_uid: str,
+        foto_uid: str,
+        user_data: dict = Depends(jwt_utils.validate_token),  # ← token obrigatório
+        db: Session = Depends(database_controller.get_db),
+):
+    try:
+        existe = db.execute(
+            text("""
+                SELECT 1 FROM evento_galeria
+                WHERE evento_galeria_uid = :foto_uid
+                  AND evento_uid = :evento_uid
+                  AND isactive = 1
+            """),
+            {"foto_uid": foto_uid, "evento_uid": evento_uid},
+        ).fetchone()
+
+        if not existe:
+            raise HTTPException(status_code=404, detail="Foto não encontrada")
+
+        db.execute(
+            text("""
+                UPDATE evento_galeria g
+                SET ordem = n.nova_ordem
+                FROM (
+                    SELECT evento_galeria_uid,
+                           ROW_NUMBER() OVER (
+                               ORDER BY (evento_galeria_uid::text = :foto_uid) DESC,
+                                        ordem ASC, createdate ASC
+                           ) AS nova_ordem
+                    FROM evento_galeria
+                    WHERE evento_uid = :evento_uid AND isactive = 1
+                ) n
+                WHERE g.evento_galeria_uid = n.evento_galeria_uid
+            """),
+            {"foto_uid": foto_uid, "evento_uid": evento_uid},
+        )
+        db.commit()
+        return {"capa": foto_uid}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        print(f"ERRO ao definir capa do evento: {e}")
+        raise HTTPException(status_code=500, detail=f"Erro ao definir capa: {str(e)}")
