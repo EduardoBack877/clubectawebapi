@@ -8,7 +8,11 @@
       <change beforePath="$PROJECT_DIR$/.idea/clubectawebapi.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/clubectawebapi.iml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/vcs.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/vcs.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+<<<<<<< HEAD
       <change beforePath="$PROJECT_DIR$/route/site_adminpage_routes.py" beforeDir="false" afterPath="$PROJECT_DIR$/route/site_adminpage_routes.py" afterDir="false" />
+=======
+      <change beforePath="$PROJECT_DIR$/error_log.txt" beforeDir="false" afterPath="$PROJECT_DIR$/error_log.txt" afterDir="false" />
+>>>>>>> ca7aa17bec5a2ee3855df57e8662597a6c481478
       <change beforePath="$PROJECT_DIR$/route/site_paginadetalhada_routes.py" beforeDir="false" afterPath="$PROJECT_DIR$/route/site_paginadetalhada_routes.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
