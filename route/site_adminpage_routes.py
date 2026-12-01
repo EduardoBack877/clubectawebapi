@@ -722,12 +722,23 @@ def deletar_evento(
 
 
 # ── LISTAR ÁLBUM DO EVENTO ─────────────────────────────────────────────────────
+
+import base64
+from fastapi import Depends, HTTPException, Response
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+
 @router.get("/get/evento/album/{evento_uid}")
 def get_evento_album(
         evento_uid: str,
-        user_data: dict = Depends(jwt_utils.validate_token),  # ← token obrigatório
+        user_data: dict = Depends(jwt_utils.validate_token),
         db: Session = Depends(database_controller.get_db)
 ):
+    """
+    Lista só os METADADOS das fotos (sem foto_dados).
+    A imagem em si é carregada pelo navegador via /get/evento/foto/{uid}.
+    """
     try:
         sql = text("""
             SELECT
@@ -736,37 +747,86 @@ def get_evento_album(
                 foto_mimetype,
                 foto_tamanho,
                 legenda,
-                ordem,
-                foto_dados
+                ordem
             FROM evento_galeria
             WHERE evento_uid = :evento_uid
-              AND isactive   = 1
+              AND isactive = 1
             ORDER BY ordem ASC
         """)
 
-        result = db.execute(sql, {"evento_uid": evento_uid}).fetchall()
+        result = db.execute(
+            sql,
+            {"evento_uid": evento_uid}
+        ).mappings().all()
 
         album = []
-        for r in result:
-            foto_base64 = ""
-            if r[6]:
-                foto_base64 = f"data:{r[2]};base64,{base64.b64encode(r[6]).decode('utf-8')}"
 
+        for r in result:
+            uid = str(r["evento_galeria_uid"])
             album.append({
-                "id": str(r[0]),
-                "foto_nome": r[1] or "sem_nome.png",
-                "foto_mimetype": r[2] or "image/png",
-                "foto_tamanho": r[3] or 0,
-                "legenda": r[4] or "",
-                "ordem": r[5] or 0,
-                "foto_url": foto_base64,
+                "id": uid,
+                "foto_nome": r["foto_nome"] or "sem_nome.png",
+                "foto_mimetype": r["foto_mimetype"] or "image/png",
+                "foto_tamanho": r["foto_tamanho"] or 0,
+                "legenda": r["legenda"] or "",
+                "ordem": r["ordem"] or 0,
+                # caminho relativo: o front concatena com API_URL
+                "foto_url": f"/get/evento/foto/{uid}"
             })
 
         return album
 
     except Exception as e:
         print(f"ERRO ao buscar álbum do evento: {e}")
-        raise HTTPException(status_code=500, detail="Erro ao carregar álbum do evento")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Erro ao carregar álbum do evento"
+        )
+
+
+@router.get("/get/evento/foto/{foto_uid}")
+def get_evento_foto(
+        foto_uid: str,
+        db: Session = Depends(database_controller.get_db)
+):
+    """
+    Entrega a imagem binária de uma foto.
+    Pública de propósito: a tag <img> não envia o header Authorization,
+    e o UID é um identificador não adivinhável.
+    O cache longo faz a foto ser baixada só uma vez por navegador.
+    """
+    try:
+        sql = text("""
+            SELECT foto_dados, foto_mimetype
+            FROM evento_galeria
+            WHERE evento_galeria_uid = :foto_uid
+              AND isactive = 1
+            LIMIT 1
+        """)
+
+        r = db.execute(sql, {"foto_uid": foto_uid}).mappings().first()
+
+        if not r or not r["foto_dados"]:
+            raise HTTPException(status_code=404, detail="Foto não encontrada")
+
+        return Response(
+            content=bytes(r["foto_dados"]),
+            media_type=r["foto_mimetype"] or "image/png",
+            headers={
+                "Cache-Control": "public, max-age=31536000, immutable"
+            }
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"ERRO ao buscar foto do evento: {e}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Erro ao carregar foto"
+        )
 
 
 # ── ADICIONAR FOTO AO ÁLBUM DO EVENTO ─────────────────────────────────────────
